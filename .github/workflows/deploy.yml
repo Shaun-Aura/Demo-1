@@ -1,0 +1,115 @@
+
+name: Build and Deploy to AWS
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      # STEP 1: Download code from GitHub
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      # STEP 2: Connect GitHub Actions to AWS
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # STEP 3: Login to ECR
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # STEP 4: Build and push backend image
+      - name: Build and push backend
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          REPOSITORY: ${{ vars.ECR_BACKEND_REPO }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $REGISTRY/$REPOSITORY:$IMAGE_TAG ./backend
+          docker tag $REGISTRY/$REPOSITORY:$IMAGE_TAG $REGISTRY/$REPOSITORY:latest
+          docker push $REGISTRY/$REPOSITORY:$IMAGE_TAG
+          docker push $REGISTRY/$REPOSITORY:latest
+
+      # STEP 5: Build and push frontend image
+      - name: Build and push frontend
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          REPOSITORY: ${{ vars.ECR_FRONTEND_REPO }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $REGISTRY/$REPOSITORY:$IMAGE_TAG ./frontend
+          docker tag $REGISTRY/$REPOSITORY:$IMAGE_TAG $REGISTRY/$REPOSITORY:latest
+          docker push $REGISTRY/$REPOSITORY:$IMAGE_TAG
+          docker push $REGISTRY/$REPOSITORY:latest
+
+      # STEP 6: Prepare SSH connection to EC2
+      - name: Configure SSH
+        env:
+          EC2_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_KEY" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+          ssh-keyscan -H "${{ vars.EC2_HOST }}" >> ~/.ssh/known_hosts
+
+      # STEP 7: Copy deployment Compose file to EC2
+      - name: Copy Compose file to EC2
+        run: |
+          ssh -i ~/.ssh/ec2_key \
+            ${{ vars.EC2_USER }}@${{ vars.EC2_HOST }} \
+            "mkdir -p ~/docker"
+
+          scp -i ~/.ssh/ec2_key \
+            docker-compose.ec2.yml \
+            ${{ vars.EC2_USER }}@${{ vars.EC2_HOST }}:docker/docker-compose.ec2.yml
+
+      # STEP 8: Deploy on EC2
+      - name: Pull images and deploy containers
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          EC2_HOST: ${{ vars.EC2_HOST }}
+          EC2_USER: ${{ vars.EC2_USER }}
+        run: |
+          ssh -i ~/.ssh/ec2_key $EC2_USER@$EC2_HOST << EOF
+
+            set -e
+
+            cd ~/docker
+
+            echo "Logging into AWS ECR..."
+
+            aws ecr get-login-password --region $AWS_REGION | \
+              sudo docker login \
+              --username AWS \
+              --password-stdin \
+              $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com
+
+            echo "Pulling latest frontend and backend images..."
+
+            sudo docker compose -f docker-compose.ec2.yml pull
+
+            echo "Starting application containers..."
+
+            sudo docker compose -f docker-compose.ec2.yml up -d
+
+            echo "Deployment completed!"
+
+            sudo docker ps
+
+          EOF

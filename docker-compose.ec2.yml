@@ -1,0 +1,15 @@
+
+services:
+  frontend:
+    image: 938095766087.dkr.ecr.ap-southeast-2.amazonaws.com/front-repo:latest
+    container_name: frontend
+    ports:
+      - "8080:80"
+    restart: always
+
+  backend:
+    image: 938095766087.dkr.ecr.ap-southeast-2.amazonaws.com/back-repo:latest
+    container_name: backend
+    ports:
+      - "3000:3000"
+    restart: always
