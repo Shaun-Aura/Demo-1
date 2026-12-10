@@ -6,7 +6,7 @@ app.use(cors());
 
 app.get('/api/hello', (req, res) => {
   res.json({
-    message: 'Hello from the backend container!',
+    message: 'Hello from the new backend!',
     time: new Date().toISOString()
   });
 });
