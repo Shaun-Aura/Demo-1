@@ -1,0 +1,22 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+      - REGISTRY=$ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $REGISTRY
+      - IMAGE_TAG=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c1-7)
+  build:
+    commands:
+      - docker build -t $REGISTRY/$ECR_BACKEND_REPO:$IMAGE_TAG -t $REGISTRY/$ECR_BACKEND_REPO:latest ./backend
+      - docker build -t $REGISTRY/$ECR_FRONTEND_REPO:$IMAGE_TAG -t $REGISTRY/$ECR_FRONTEND_REPO:latest ./frontend
+      - docker push --all-tags $REGISTRY/$ECR_BACKEND_REPO
+      - docker push --all-tags $REGISTRY/$ECR_FRONTEND_REPO
+      - >
+        CMD_ID=$(aws ssm send-command
+        --instance-ids $EC2_INSTANCE_ID
+        --document-name AWS-RunShellScript
+        --parameters 'commands=["bash /home/ec2-user/docker/deploy.sh"]'
+        --query Command.CommandId --output text)
+      - aws ssm wait command-executed --command-id $CMD_ID --instance-id $EC2_INSTANCE_ID
