@@ -12,7 +12,7 @@
   <script>
     async function callBackend() {
       try {
-        const res = await fetch('http://3.27.146.65:3000/api/hello');
+        const res = await fetch('http://13.239.243.70:3000/api/hello');
         const data = await res.json();
         document.getElementById('output').textContent = JSON.stringify(data, null, 2);
       } catch (e) {
