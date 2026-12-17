@@ -12,7 +12,7 @@
   <script>
     async function callBackend() {
       try {
-        const res = await fetch('http://demo-alb-500749986.ap-southeast-2.elb.amazonaws.com//api/hello');
+        const res = await fetch('http://demo-alb-500749986.ap-southeast-2.elb.amazonaws.com/api/hello');
         const data = await res.json();
         document.getElementById('output').textContent = JSON.stringify(data, null, 2);
       } catch (e) {
